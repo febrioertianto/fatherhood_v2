@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../models/user_model.dart';
+import '../../models/question_model.dart';
 import '../../models/settings_model.dart';
 import '../../models/quiz_history_model.dart';
 import '../../services/storage_service.dart';
+import '../../services/firestore_service.dart';
 import '../../services/quiz_service.dart';
 import '../../services/mdm_service.dart';
 import '../../services/free_space_sync_service.dart';
@@ -30,6 +32,7 @@ class QuizInterceptorScreen extends StatefulWidget {
 
 class _QuizInterceptorScreenState extends State<QuizInterceptorScreen> {
   final _storage = StorageService();
+  final _firestore = FirestoreService();
   List<ShuffledQuestion> _quizQuestions = [];
   int _currentIndex = 0;
   int _correctCount = 0;
@@ -84,14 +87,33 @@ class _QuizInterceptorScreenState extends State<QuizInterceptorScreen> {
       _showConfetti = false;
     });
 
-    final allQuestions = await _storage.getQuestions();
+    final childAge = widget.childUser.usia ?? 6;
+    final parentUid = widget.childUser.idOrtu1;
+
+    List<QuestionModel> allQuestions = [];
+    try {
+      allQuestions = await _firestore.getQuestionsForChild(
+        childAge: childAge,
+        parentUid: parentUid,
+      );
+    } catch (e) {
+      debugPrint('[QuizInterceptor] Firestore load fallback to local: $e');
+    }
+
+    if (allQuestions.isEmpty) {
+      final localQuestions = await _storage.getQuestions();
+      allQuestions = localQuestions
+          .where((q) => q.isPublic || (parentUid != null && q.createdBy == parentUid))
+          .toList();
+    }
+
     final settings = await _storage.getSettings();
     final recentIds = await _storage.getRecentQuestionIds(widget.childUser.username);
 
     final session = QuizService.generateQuizSession(
       allQuestions: allQuestions,
       settings: settings,
-      childAge: widget.childUser.usia ?? 6,
+      childAge: childAge,
       excludedQuestionIds: recentIds,
     );
 

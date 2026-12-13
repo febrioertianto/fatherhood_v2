@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/user_model.dart';
 import '../../models/settings_model.dart';
 import '../../services/storage_service.dart';
+import '../../services/firestore_service.dart';
 import '../../services/mdm_service.dart';
 import '../../services/free_space_sync_service.dart';
 import '../../theme/app_colors.dart';
@@ -26,13 +27,18 @@ class ChildDashboardScreen extends StatefulWidget {
 class _ChildDashboardScreenState extends State<ChildDashboardScreen>
     with WidgetsBindingObserver {
   final _storage = StorageService();
+  final _firestore = FirestoreService();
   Timer? _countdownTimer;
   Timer? _settingsSyncTimer;
   StreamSubscription? _freeSpaceSub;
   StreamSubscription? _deviceUnlockedSub;
+  StreamSubscription? _childProfileSub;
   int _remainingSeconds = 60 * 60;
   int? _lastScore;
   bool _hasOverlayPermission = true;
+  bool _isDeviceAdminActive = true;
+  bool _isAccessibilityEnabled = true;
+  bool _antiUninstallLocked = true;
   bool _isScheduledFreeSpace = false;
   bool _isFreeSpaceDialogOpen = false;
   int _lastAppliedAdjustmentTimestamp = 0;
@@ -49,9 +55,29 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen>
     _deviceUnlockedSub = MdmService.onDeviceUnlocked.listen((_) {
       if (mounted) _loadState();
     });
+    _antiUninstallLocked = widget.user.antiUninstallLocked;
+    _startAntiUninstallSync();
     _checkOverlayPermission();
     _loadState();
     _startSettingsSyncPolling();
+  }
+
+  void _startAntiUninstallSync() {
+    MdmService.setAntiUninstallEnabled(_antiUninstallLocked);
+    _childProfileSub = _firestore.streamUserProfile(widget.user.id).listen((remoteUser) async {
+      if (remoteUser == null) return;
+      final locked = remoteUser.antiUninstallLocked;
+      if (mounted) {
+        setState(() => _antiUninstallLocked = locked);
+      }
+      if (locked) {
+        await MdmService.setAntiUninstallEnabled(true);
+      } else {
+        await MdmService.setAntiUninstallEnabled(false);
+        await MdmService.disableDeviceAdmin();
+      }
+      await _checkOverlayPermission();
+    }, onError: (_) {});
   }
 
   @override
@@ -61,6 +87,7 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen>
     _settingsSyncTimer?.cancel();
     _freeSpaceSub?.cancel();
     _deviceUnlockedSub?.cancel();
+    _childProfileSub?.cancel();
     super.dispose();
   }
 
@@ -76,9 +103,13 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen>
 
   Future<void> _checkOverlayPermission() async {
     final granted = await MdmService.checkOverlayPermission();
+    final adminActive = await MdmService.isDeviceAdminActive();
+    final accEnabled = await MdmService.isAccessibilityServiceEnabled();
     if (mounted) {
       setState(() {
         _hasOverlayPermission = granted;
+        _isDeviceAdminActive = adminActive;
+        _isAccessibilityEnabled = accEnabled;
       });
     }
   }
@@ -748,6 +779,78 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Anti-Uninstall Protection Banner (shown until both Device Admin & Accessibility are active)
+            if (_antiUninstallLocked && (!_isDeviceAdminActive || !_isAccessibilityEnabled)) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.primary, width: 1.4),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.security_rounded, color: AppColors.primary, size: 22),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Aktifkan Proteksi Anti-Uninstall (Setup Orang Tua)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Aktifkan 2 izin ini agar aplikasi Fatherhood tidak dapat dihapus oleh anak tanpa izin Orang Tua:',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (!_isDeviceAdminActive)
+                          ElevatedButton.icon(
+                            onPressed: () => MdmService.requestDeviceAdmin(),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
+                            label: const Text('1. Aktifkan Device Admin'),
+                          ),
+                        if (!_isAccessibilityEnabled)
+                          ElevatedButton.icon(
+                            onPressed: () => MdmService.requestAccessibilityPermission(),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.secondary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.accessibility_new_rounded, size: 18),
+                            label: const Text('2. Aktifkan Proteksi Settings'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             // Overlay Permission Banner if not yet granted
             if (!_hasOverlayPermission) ...[
               Container(

@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Users & child profiles:
+    // - Parents can read/write their own profile (uid == userId)
+    // - Parents can read/write child profiles where idOrtu1 == request.auth.uid
+    // - Child login lookup by usernameLower is allowed for Anak accounts
+    match /users/{userId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == userId ||
+        resource.data.idOrtu1 == request.auth.uid ||
+        resource.data.idOrtu2 == request.auth.uid
+      );
+      // Allow child username lookup during login before Firebase Auth session exists
+      allow read: if resource.data.role == 'Anak';
+
+      allow create: if isSignedIn() && (
+        request.auth.uid == userId ||
+        (request.resource.data.role == 'Anak' && request.resource.data.idOrtu1 == request.auth.uid)
+      );
+
+      allow update, delete: if isSignedIn() && (
+        request.auth.uid == userId ||
+        (resource.data.role == 'Anak' && resource.data.idOrtu1 == request.auth.uid)
+      );
+    }
+
+    // Questions with public vs private visibility flagging:
+    // - Public questions (visibility == 'public') can be read by anyone (parents & children)
+    //   and cannot be modified by regular users.
+    // - Private questions (visibility == 'private') can only be read/written/deleted
+    //   by the parent who owns them (createdBy == request.auth.uid).
+    match /questions/{questionId} {
+      allow read: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.createdBy == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        request.resource.data.visibility == 'private' &&
+        request.resource.data.createdBy == request.auth.uid;
+
+      allow update, delete: if isSignedIn() &&
+        resource.data.visibility == 'private' &&
+        resource.data.createdBy == request.auth.uid;
+    }
+  }
+}

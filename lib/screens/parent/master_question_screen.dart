@@ -3,6 +3,7 @@ import '../../models/user_model.dart';
 import '../../models/question_model.dart';
 import '../../models/settings_model.dart';
 import '../../services/storage_service.dart';
+import '../../services/firestore_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/custom_button.dart';
 
@@ -17,6 +18,7 @@ class MasterQuestionScreen extends StatefulWidget {
 
 class _MasterQuestionScreenState extends State<MasterQuestionScreen> {
   final _storage = StorageService();
+  final _firestore = FirestoreService();
   List<QuestionModel> _questions = [];
   String _selectedSubjectFilter = 'Semua';
   String _searchQuery = '';
@@ -30,7 +32,27 @@ class _MasterQuestionScreenState extends State<MasterQuestionScreen> {
 
   Future<void> _loadQuestions() async {
     setState(() => _isLoading = true);
-    final list = await _storage.getQuestions();
+    final localQuestions = await _storage.getQuestions();
+    List<QuestionModel> list = localQuestions;
+
+    try {
+      final defaultPublic = localQuestions
+          .where((q) => q.createdBy.toUpperCase() == 'SYSTEM')
+          .toList();
+      if (defaultPublic.isNotEmpty) {
+        await _firestore.seedPublicQuestionsIfEmpty(defaultPublic);
+      }
+      final remoteList =
+          await _firestore.getQuestionsForParent(widget.currentUser.id);
+      if (remoteList.isNotEmpty) {
+        list = remoteList;
+        await _storage.saveQuestions(remoteList);
+      }
+    } catch (e) {
+      debugPrint('[MasterQuestion] Firestore load fallback to local: $e');
+    }
+
+    if (!mounted) return;
     setState(() {
       _questions = list;
       _isLoading = false;
@@ -291,8 +313,19 @@ class _MasterQuestionScreenState extends State<MasterQuestionScreen> {
                           options: options,
                           correctIndex: safeCorrectIndex,
                           explanation: explanationController.text.trim(),
-                          createdBy: isEditing ? questionToEdit.createdBy : widget.currentUser.nama,
+                          createdBy: isEditing ? questionToEdit.createdBy : widget.currentUser.id,
+                          visibility: isEditing ? questionToEdit.visibility : 'private',
                         );
+
+                        try {
+                          if (isEditing) {
+                            await _firestore.updateQuestion(newQuestion);
+                          } else {
+                            await _firestore.addQuestion(newQuestion);
+                          }
+                        } catch (e) {
+                          debugPrint('[MasterQuestion] Firestore save error: $e');
+                        }
 
                         if (isEditing) {
                           await _storage.updateQuestion(newQuestion);
@@ -364,6 +397,16 @@ class _MasterQuestionScreenState extends State<MasterQuestionScreen> {
   }
 
   void _deleteQuestionConfirm(QuestionModel q) {
+    if (q.isPublic && q.createdBy != widget.currentUser.id) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Soal default publik tidak dapat dihapus.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -374,6 +417,11 @@ class _MasterQuestionScreenState extends State<MasterQuestionScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.gradePoor),
             onPressed: () async {
+              try {
+                await _firestore.deleteQuestion(q.id);
+              } catch (e) {
+                debugPrint('[MasterQuestion] Firestore delete error: $e');
+              }
               await _storage.deleteQuestion(q.id);
               if (!mounted) return;
               Navigator.pop(ctx);

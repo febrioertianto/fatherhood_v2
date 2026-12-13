@@ -8,6 +8,7 @@ class UserModel {
   final String role; // "Anak" or "Orang Tua"
   final String password;
   final int? usia; // For role "Anak"
+  final bool antiUninstallLocked; // Controlled by parent via Firestore
 
   UserModel({
     required this.id,
@@ -19,6 +20,7 @@ class UserModel {
     required this.role,
     required this.password,
     this.usia,
+    this.antiUninstallLocked = true,
   });
 
   bool get isAnak => role.toLowerCase() == 'anak';
@@ -35,6 +37,7 @@ class UserModel {
       'role': role,
       'password': password,
       'usia': usia,
+      'antiUninstallLocked': antiUninstallLocked,
     };
   }
 
@@ -49,6 +52,7 @@ class UserModel {
       role: map['role'] ?? 'Anak',
       password: map['password'] ?? '',
       usia: map['usia'] != null ? (map['usia'] as num).toInt() : null,
+      antiUninstallLocked: map['antiUninstallLocked'] ?? true,
     );
   }
 
@@ -62,6 +66,7 @@ class UserModel {
     String? role,
     String? password,
     int? usia,
+    bool? antiUninstallLocked,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -73,6 +78,7 @@ class UserModel {
       role: role ?? this.role,
       password: password ?? this.password,
       usia: usia ?? this.usia,
+      antiUninstallLocked: antiUninstallLocked ?? this.antiUninstallLocked,
     );
   }
 }

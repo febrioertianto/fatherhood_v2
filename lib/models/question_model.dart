@@ -10,6 +10,7 @@ class QuestionModel {
   final int correctIndex;
   final String? explanation; // "Tahukah Kamu?" educational trivia
   final String createdBy; // "SYSTEM" or parent user id
+  final String visibility; // "public" (default by age) or "private" (parent-owned)
 
   QuestionModel({
     required this.id,
@@ -23,7 +24,11 @@ class QuestionModel {
     required this.correctIndex,
     this.explanation,
     this.createdBy = 'SYSTEM',
-  });
+    String? visibility,
+  }) : visibility = visibility ?? (createdBy == 'SYSTEM' ? 'public' : 'private');
+
+  bool get isPublic => visibility == 'public';
+  bool get isPrivate => visibility == 'private';
 
   Map<String, dynamic> toMap() {
     return {
@@ -38,10 +43,12 @@ class QuestionModel {
       'correctIndex': correctIndex,
       'explanation': explanation,
       'createdBy': createdBy,
+      'visibility': visibility,
     };
   }
 
   factory QuestionModel.fromMap(Map<String, dynamic> map) {
+    final createdBy = map['createdBy'] ?? 'SYSTEM';
     return QuestionModel(
       id: map['id'] ?? '',
       subject: map['subject'] ?? 'Matematika',
@@ -53,7 +60,8 @@ class QuestionModel {
       options: List<String>.from(map['options'] ?? []),
       correctIndex: (map['correctIndex'] as num?)?.toInt() ?? 0,
       explanation: map['explanation'],
-      createdBy: map['createdBy'] ?? 'SYSTEM',
+      createdBy: createdBy,
+      visibility: map['visibility'] ?? (createdBy == 'SYSTEM' ? 'public' : 'private'),
     );
   }
 
@@ -69,7 +77,9 @@ class QuestionModel {
     int? correctIndex,
     String? explanation,
     String? createdBy,
+    String? visibility,
   }) {
+    final nextCreatedBy = createdBy ?? this.createdBy;
     return QuestionModel(
       id: id ?? this.id,
       subject: subject ?? this.subject,
@@ -81,7 +91,8 @@ class QuestionModel {
       options: options ?? this.options,
       correctIndex: correctIndex ?? this.correctIndex,
       explanation: explanation ?? this.explanation,
-      createdBy: createdBy ?? this.createdBy,
+      createdBy: nextCreatedBy,
+      visibility: visibility ?? this.visibility,
     );
   }
 }

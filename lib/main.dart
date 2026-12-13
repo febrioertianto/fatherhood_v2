@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'models/user_model.dart';
 import 'models/settings_model.dart';
 import 'services/storage_service.dart';
@@ -14,6 +15,11 @@ bool isQuizInterceptorOpen = false;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    debugPrint('[Main] Firebase.initializeApp error: $e');
+  }
   MdmService.initialize();
 
   final storage = StorageService();

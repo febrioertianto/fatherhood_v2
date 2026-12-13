@@ -163,4 +163,61 @@ class MdmService {
       debugPrint('[MdmService Error] bringAppToFront: $e');
     }
   }
+
+  // ================= ANTI-UNINSTALL PROTECTION =================
+
+  static Future<bool> isDeviceAdminActive() async {
+    try {
+      final bool? active = await _channel.invokeMethod<bool>('isDeviceAdminActive');
+      return active ?? false;
+    } catch (e) {
+      debugPrint('[MdmService Error] isDeviceAdminActive: $e');
+      return false;
+    }
+  }
+
+  static Future<void> requestDeviceAdmin() async {
+    try {
+      await _channel.invokeMethod('requestDeviceAdmin');
+    } catch (e) {
+      debugPrint('[MdmService Error] requestDeviceAdmin: $e');
+    }
+  }
+
+  static Future<void> disableDeviceAdmin() async {
+    try {
+      await _channel.invokeMethod('disableDeviceAdmin');
+    } catch (e) {
+      debugPrint('[MdmService Error] disableDeviceAdmin: $e');
+    }
+  }
+
+  static Future<bool> isAccessibilityServiceEnabled() async {
+    try {
+      final bool? enabled =
+          await _channel.invokeMethod<bool>('isAccessibilityServiceEnabled');
+      return enabled ?? false;
+    } catch (e) {
+      debugPrint('[MdmService Error] isAccessibilityServiceEnabled: $e');
+      return false;
+    }
+  }
+
+  static Future<void> requestAccessibilityPermission() async {
+    try {
+      await _channel.invokeMethod('requestAccessibilityPermission');
+    } catch (e) {
+      debugPrint('[MdmService Error] requestAccessibilityPermission: $e');
+    }
+  }
+
+  static Future<void> setAntiUninstallEnabled(bool enabled) async {
+    try {
+      await _channel.invokeMethod('setAntiUninstallEnabled', {
+        'enabled': enabled,
+      });
+    } catch (e) {
+      debugPrint('[MdmService Error] setAntiUninstallEnabled: $e');
+    }
+  }
 }

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import '../../services/storage_service.dart';
+import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/custom_button.dart';
 import '../child/child_dashboard_screen.dart';
 import '../parent/parent_main_screen.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -13,7 +14,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _storage = StorageService();
+  final _authService = AuthService();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
@@ -43,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (username.isEmpty || password.isEmpty) {
       setState(() {
-        _errorMessage = 'Username dan password wajib diisi!';
+        _errorMessage = 'Email/Username dan password wajib diisi!';
       });
       return;
     }
@@ -54,13 +55,11 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      final user = await _storage.authenticate(username, password);
+      final user = await _authService.loginWithEmailOrUsername(username, password);
 
       if (!mounted) return;
 
       if (user != null) {
-        await _storage.setCurrentUser(user);
-        if (!mounted) return;
         if (user.isAnak) {
           Navigator.pushReplacement(
             context,
@@ -74,12 +73,12 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       } else {
         setState(() {
-          _errorMessage = 'Username atau password salah. Silakan coba lagi.';
+          _errorMessage = 'Email/Username atau password salah. Silakan coba lagi.';
         });
       }
     } catch (e) {
       setState(() {
-        _errorMessage = 'Terjadi kesalahan: $e';
+        _errorMessage = AuthService.friendlyErrorMessage(e);
       });
     } finally {
       if (mounted) {
@@ -87,6 +86,100 @@ class _LoginScreenState extends State<LoginScreen> {
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final navigator = Navigator.of(context);
+      final user = await _authService.signInWithGoogle();
+      if (!mounted || user == null) return;
+      navigator.pushReplacement(
+        MaterialPageRoute(builder: (_) => ParentMainScreen(user: user)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = AuthService.friendlyErrorMessage(e);
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _showForgotPasswordDialog() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final emailCtrl = TextEditingController(
+      text: _usernameController.text.contains('@')
+          ? _usernameController.text.trim()
+          : '',
+    );
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Masukkan alamat email akun orang tua untuk menerima tautan reset password.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'nama@email.com',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Kirim'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    final email = emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Masukkan alamat email yang valid.')),
+      );
+      return;
+    }
+
+    try {
+      await _authService.sendPasswordResetEmail(email);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Tautan reset password dikirim ke $email.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(AuthService.friendlyErrorMessage(e))),
+      );
     }
   }
 
@@ -152,7 +245,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Jangan lupa belajar ketika sedang bermain yaa Dhirash & Dhevran',
+                            'Ayoo..Jangan lupa belajar ketika sedang bermain ya gaes',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -191,12 +284,13 @@ class _LoginScreenState extends State<LoginScreen> {
                             const SizedBox(height: 16),
                           ],
 
-                          // Username Field
+                          // Email atau Username Field
                           TextField(
                             controller: _usernameController,
+                            keyboardType: TextInputType.emailAddress,
                             decoration: const InputDecoration(
-                              labelText: 'Username',
-                              hintText: 'Contoh: dhirash.sanofela',
+                              labelText: 'Email atau Username',
+                              hintText: 'Email orang tua atau username anak',
                               prefixIcon: Icon(Icons.person_outline_rounded,
                                   color: AppColors.primary),
                             ),
@@ -230,11 +324,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 6),
 
-                          // Reset Password Button (Disabled / Layout Demo)
+                          // Reset Password Button
                           Align(
                             alignment: Alignment.centerRight,
                             child: TextButton(
-                              onPressed: null, // Dinonaktifkan sementara sesuai instruksi layouting
+                              onPressed: _showForgotPasswordDialog,
                               style: TextButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                               ),
@@ -243,7 +337,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.textMuted,
+                                  color: AppColors.primary,
                                 ),
                               ),
                             ),
@@ -275,24 +369,25 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 16),
 
-                          // Coba Sebagai Tamu Button (Disabled / Layout Demo)
+                          // Sign in with Google Button
                           OutlinedButton.icon(
-                            onPressed: null, // Dinonaktifkan sementara sesuai instruksi layouting
+                            onPressed: _isLoading ? null : _handleGoogleSignIn,
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size.fromHeight(48),
+                              backgroundColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16),
                               ),
-                              side: const BorderSide(color: AppColors.border),
+                              side: const BorderSide(color: AppColors.border, width: 1.4),
                             ),
-                            icon: const Icon(Icons.person_outline_rounded,
-                                size: 20, color: AppColors.textMuted),
+                            icon: const Icon(Icons.g_mobiledata_rounded,
+                                size: 28, color: Color(0xFFDB4437)),
                             label: const Text(
-                              'Coba Sebagai Tamu',
+                              'Masuk dengan Google',
                               style: TextStyle(
                                 fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textMuted,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
                               ),
                             ),
                           ),
@@ -310,7 +405,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: null, // Dinonaktifkan sementara sesuai instruksi layouting
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const RegisterScreen(),
+                                    ),
+                                  );
+                                },
                                 style: TextButton.styleFrom(
                                   padding: EdgeInsets.zero,
                                   minimumSize: Size.zero,
@@ -321,7 +423,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
-                                    color: AppColors.textMuted,
+                                    color: AppColors.primary,
                                   ),
                                 ),
                               ),

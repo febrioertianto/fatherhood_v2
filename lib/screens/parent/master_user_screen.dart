@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/user_model.dart';
 import '../../services/storage_service.dart';
+import '../../services/firestore_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/custom_button.dart';
 
@@ -15,6 +16,7 @@ class MasterUserScreen extends StatefulWidget {
 
 class _MasterUserScreenState extends State<MasterUserScreen> {
   final _storage = StorageService();
+  final _firestore = FirestoreService();
   List<UserModel> _users = [];
   String _selectedRoleFilter = 'Semua';
   bool _isLoading = true;
@@ -27,7 +29,18 @@ class _MasterUserScreenState extends State<MasterUserScreen> {
 
   Future<void> _loadUsers() async {
     setState(() => _isLoading = true);
-    final list = await _storage.getUsers();
+    List<UserModel> list = await _storage.getUsers();
+
+    try {
+      final children =
+          await _firestore.getChildrenByParent(widget.currentUser.id);
+      list = [widget.currentUser, ...children];
+      await _storage.saveUsers(list);
+    } catch (e) {
+      debugPrint('[MasterUser] Firestore load fallback to local: $e');
+    }
+
+    if (!mounted) return;
     setState(() {
       _users = list;
       _isLoading = false;
@@ -43,12 +56,14 @@ class _MasterUserScreenState extends State<MasterUserScreen> {
 
   void _showAddEditUserDialog([UserModel? userToEdit]) {
     final isEditing = userToEdit != null;
-    final idController = TextEditingController(text: userToEdit?.id ?? 'F000${_users.length + 1}');
+    final idController = TextEditingController(
+        text: userToEdit?.id ?? 'CHILD_${DateTime.now().millisecondsSinceEpoch}');
     final namaController = TextEditingController(text: userToEdit?.nama ?? '');
     final usernameController = TextEditingController(text: userToEdit?.username ?? '');
     final emailController = TextEditingController(text: userToEdit?.email ?? '');
     final passController = TextEditingController(text: userToEdit?.password ?? '');
-    final idOrtu1Controller = TextEditingController(text: userToEdit?.idOrtu1 ?? '');
+    final idOrtu1Controller =
+        TextEditingController(text: userToEdit?.idOrtu1 ?? widget.currentUser.id);
     final idOrtu2Controller = TextEditingController(text: userToEdit?.idOrtu2 ?? '');
     final usiaController = TextEditingController(text: userToEdit?.usia?.toString() ?? '6');
     String selectedRole = userToEdit?.role ?? 'Anak';
@@ -232,6 +247,19 @@ class _MasterUserScreenState extends State<MasterUserScreen> {
                               : null,
                         );
 
+                        try {
+                          if (newUser.isAnak) {
+                            await _firestore.saveChildProfile(
+                              newUser,
+                              parentUid: newUser.idOrtu1 ?? widget.currentUser.id,
+                            );
+                          } else {
+                            await _firestore.saveUserProfile(newUser);
+                          }
+                        } catch (e) {
+                          debugPrint('[MasterUser] Firestore save error: $e');
+                        }
+
                         if (isEditing) {
                           await _storage.updateUser(newUser);
                         } else {
@@ -267,6 +295,11 @@ class _MasterUserScreenState extends State<MasterUserScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.gradePoor),
             onPressed: () async {
+              try {
+                await _firestore.deleteUserProfile(user.id);
+              } catch (e) {
+                debugPrint('[MasterUser] Firestore delete error: $e');
+              }
               await _storage.deleteUser(user.id);
               if (!mounted) return;
               Navigator.pop(ctx);
@@ -471,6 +504,64 @@ class _MasterUserScreenState extends State<MasterUserScreen> {
                                 ),
                               ],
                             ),
+                            if (isAnak) ...[
+                              const Divider(height: 16),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          '🔒 Kunci Anti-Uninstall (HP Anak)',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          u.antiUninstallLocked
+                                              ? 'Aktif — Aplikasi tidak bisa dihapus oleh anak'
+                                              : 'Nonaktif — Aplikasi diizinkan untuk dihapus',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Switch(
+                                    value: u.antiUninstallLocked,
+                                    activeColor: AppColors.primary,
+                                    onChanged: (val) async {
+                                      final updated = u.copyWith(antiUninstallLocked: val);
+                                      setState(() {
+                                        final idx = _users.indexWhere((x) => x.id == u.id);
+                                        if (idx != -1) _users[idx] = updated;
+                                      });
+                                      try {
+                                        await _firestore.setChildAntiUninstallLock(u.id, val);
+                                      } catch (e) {
+                                        debugPrint('[MasterUser] Toggle antiUninstall error: $e');
+                                      }
+                                      await _storage.updateUser(updated);
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(val
+                                              ? '🔒 Kunci Anti-Uninstall diaktifkan untuk ${u.nama}'
+                                              : '🔓 Kunci Anti-Uninstall dibuka — Fatherhood di HP ${u.nama} kini bisa di-uninstall'),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       );

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/user_model.dart';
-import '../../services/storage_service.dart';
+import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../auth/login_screen.dart';
 import 'parent_dashboard_screen.dart';
@@ -20,7 +20,7 @@ class ParentMainScreen extends StatefulWidget {
 
 class _ParentMainScreenState extends State<ParentMainScreen> {
   int _currentIndex = 0;
-  final _storage = StorageService();
+  final _authService = AuthService();
 
   late final List<Widget> _pages;
 
@@ -44,7 +44,7 @@ class _ParentMainScreenState extends State<ParentMainScreen> {
   }
 
   void _handleLogout() async {
-    await _storage.setCurrentUser(null);
+    await _authService.signOut();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
